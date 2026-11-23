@@ -567,20 +567,67 @@ async function fetchAllDeletedAccounts() {
 
   const { data: accounts } = await supabase
     .from("accounts")
-    .select("*, borrower:borrowers(id, first_name, last_name)")
+    .select(
+      `*, borrower:borrowers(id, first_name, last_name), ${PROGRESS_SCHEDULES}`,
+    )
     .not("deleted_at", "is", null)
     .order("deleted_at", { ascending: false });
 
-  return (accounts ?? []) as Array<
+  return withProgress(accounts ?? []) as unknown as Array<
     AccountRow & {
       borrower: { id: string; first_name: string; last_name: string } | null;
+      progress: DeletedAccountProgress;
     }
   >;
 }
 
+const PROGRESS_SCHEDULES =
+  "payment_schedules(amount_due, amount_paid, remaining_amount, status)";
+
+/**
+ * How far each deleted account had got before it was deleted, from its
+ * embedded schedules (which are then dropped from the row).
+ */
+function withProgress(rows: unknown[]) {
+  return rows.map((row) => {
+    const { payment_schedules: schedules, ...account } = row as Record<
+      string,
+      unknown
+    > & {
+      payment_schedules?: Array<{
+        amount_due: number | null;
+        amount_paid: number | null;
+        remaining_amount: number | null;
+        status: string;
+      }> | null;
+    };
+    const list = schedules ?? [];
+    return {
+      ...account,
+      progress: {
+        paidCount: list.filter((s) => isInstallmentFullyPaid(s)).length,
+        total: list.length,
+        paid: list.reduce((sum, s) => sum + amountPaidOnInstallment(s), 0),
+        due: list.reduce(
+          (sum, s) => sum + Math.max(0, Number(s.amount_due ?? 0)),
+          0,
+        ),
+      } satisfies DeletedAccountProgress,
+    };
+  });
+}
+
+/** How much of a deleted account had been paid. */
+export type DeletedAccountProgress = {
+  paidCount: number;
+  total: number;
+  paid: number;
+  due: number;
+};
+
 export const getAllDeletedAccounts = unstable_cache(
   fetchAllDeletedAccounts,
-  ["deleted-accounts"],
+  ["deleted-accounts-with-progress"],
   { revalidate: 60, tags: ["deleted-accounts"] },
 );
 
@@ -589,17 +636,19 @@ async function fetchDeletedAccountsForBorrower(borrowerId: string) {
 
   const { data: accounts } = await supabase
     .from("accounts")
-    .select("*")
+    .select(`*, ${PROGRESS_SCHEDULES}`)
     .eq("borrower_id", borrowerId)
     .not("deleted_at", "is", null)
     .order("deleted_at", { ascending: false });
 
-  return (accounts ?? []) as AccountRow[];
+  return withProgress(accounts ?? []) as unknown as Array<
+    AccountRow & { progress: DeletedAccountProgress }
+  >;
 }
 
 export const getDeletedAccountsForBorrower = unstable_cache(
   fetchDeletedAccountsForBorrower,
-  ["deleted-accounts-for-borrower"],
+  ["deleted-accounts-for-borrower-with-progress"],
   { revalidate: 60, tags: ["deleted-accounts"] },
 );
 

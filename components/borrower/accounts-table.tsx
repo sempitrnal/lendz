@@ -32,6 +32,7 @@ export function AccountsTable({
   onPrefetch,
   onEdit,
   onActivate,
+  hideGroupLabels = false,
 }: {
   groups: { label: string; accounts: AccountRow[] }[];
   metrics: Record<string, AccountComputedMetrics | undefined>;
@@ -41,6 +42,8 @@ export function AccountsTable({
   onPrefetch(id: string): void;
   onEdit(account: AccountRow): void;
   onActivate(account: AccountRow): void;
+  /** No label row per group (the card around it already says what it is). */
+  hideGroupLabels?: boolean;
 }) {
   const mask = (text: string) => (hide ? HIDDEN_AMOUNT : text);
   const year = new Date().getFullYear();
@@ -64,7 +67,7 @@ export function AccountsTable({
         const style = GROUP_STYLES[label];
         return (
           <tbody key={label}>
-            <tr>
+            <tr className={hideGroupLabels ? "hidden" : undefined}>
               <td
                 colSpan={7}
                 className={cn("px-4 py-1.5 text-xs font-bold", style?.badge)}
@@ -77,6 +80,7 @@ export function AccountsTable({
             </tr>
             {accounts.map((account) => {
               const m = metrics[account.id];
+              const done = label === "completed";
               const principal = Number(account.principal_amount ?? 0);
               const isManual = account.schedule_mode === "manual";
               const isRolling = isManual && account.interest_type === "rolling";
@@ -129,6 +133,23 @@ export function AccountsTable({
                       className="text-[11px] font-semibold
                         text-muted-foreground"
                     >
+                      {done && (
+                        <span
+                          className={cn(
+                            `mr-1.5 rounded-full px-1.5 py-px text-[10px]
+                            font-black`,
+                            account.type === "cash_advance"
+                              ? `bg-amber-100 text-amber-800
+                                dark:bg-amber-500/15 dark:text-amber-300`
+                              : `bg-violet-100 text-violet-800
+                                dark:bg-violet-500/15 dark:text-violet-300`,
+                          )}
+                        >
+                          {account.type === "cash_advance"
+                            ? "cash advance"
+                            : "loan"}
+                        </span>
+                      )}
                       {terms}
                     </p>
                   </td>
@@ -141,21 +162,27 @@ export function AccountsTable({
                       : "–"}
                   </td>
                   <td className="px-3 py-3">
-                    <span className="block h-2 w-24 rounded-full bg-muted">
-                      <span
-                        className="block h-full rounded-full bg-emerald-500"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </span>
-                    <span
-                      className="text-[11px] font-bold text-muted-foreground
-                        tabular-nums"
-                    >
-                      {Math.round(pct)}%
-                    </span>
+                    {!done && (
+                      <>
+                        <span className="block h-2 w-24 rounded-full bg-muted">
+                          <span
+                            className="block h-full rounded-full bg-emerald-500"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </span>
+                        <span
+                          className="text-[11px] font-bold text-muted-foreground
+                            tabular-nums"
+                        >
+                          {Math.round(pct)}%
+                        </span>
+                      </>
+                    )}
                   </td>
                   <td className="px-3 py-3 text-right font-bold tabular-nums">
-                    {mask(`₱${formatAmount(m?.amountLeftToPay ?? 0)}`)}
+                    {done
+                      ? ""
+                      : mask(`₱${formatAmount(m?.amountLeftToPay ?? 0)}`)}
                   </td>
                   <td className="px-3 py-3 text-right">
                     <span className="block text-xs font-bold tabular-nums">
@@ -173,7 +200,25 @@ export function AccountsTable({
                     )}
                   </td>
                   <td className="px-3 py-3">
-                    {account.pendingSync ? (
+                    {done ? (
+                      <>
+                        <span
+                          className="rounded-full bg-money-100 px-2 py-0.5
+                            text-[11px] font-bold text-money-800
+                            dark:bg-money-500/15 dark:text-money-300"
+                        >
+                          completed
+                        </span>
+                        {Number(m?.profitToMake ?? 0) > 0 && (
+                          <span
+                            className="mt-0.5 block text-xs font-black
+                              text-money-700 tabular-nums dark:text-money-300"
+                          >
+                            {mask(`+₱${formatAmount(m!.profitToMake)}`)}
+                          </span>
+                        )}
+                      </>
+                    ) : account.pendingSync ? (
                       <span
                         className="text-[11px] font-bold text-sky-600
                           dark:text-sky-300"

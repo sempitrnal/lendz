@@ -1,7 +1,15 @@
 "use client";
 
 import { announceNavigation } from "@/lib/nav-splash";
-import { Wallet, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  Check,
+  CircleCheck,
+  Wallet,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -52,6 +60,7 @@ import { BorrowerBand } from "./borrower-band";
 import { AccountsTable } from "./accounts-table";
 import { TABLET_PX, useMinWidth } from "@/lib/hooks/use-min-width";
 import { GROUP_STYLES } from "./group-styles";
+import type { DeletedAccountProgress } from "@/lib/cache/borrowers";
 import { bandFigures } from "@/lib/borrower/band-figures";
 import { HIDDEN_AMOUNT, useHideAmounts } from "@/lib/hide-amounts";
 import type { InstallmentDot } from "@/lib/payment-schedule/installment-dots";
@@ -279,12 +288,24 @@ export default function BorrowerAccountsSection({
       const date = accountMetricsById[a.id]?.nextCollectionDate;
       return date ? new Date(date).getTime() : Infinity;
     };
+    // Fully paid: everything due has been paid. Kept apart from the
+    // accounts still running.
+    const completed = (a: AccountRow) => {
+      const m = accountMetricsById[a.id];
+      return (
+        a.status !== "pending" &&
+        !!m &&
+        m.totalDue > 0 &&
+        m.amountLeftToPay <= 0
+      );
+    };
     const bucket = (
       pending: boolean,
       cash: boolean,
       mode: "auto" | "flat" | "rolling",
     ) =>
       list
+        .filter((a) => !completed(a))
         .filter((a) => {
           const manual = a.schedule_mode === "manual";
           const rolling = manual && a.interest_type === "rolling";
@@ -318,6 +339,14 @@ export default function BorrowerAccountsSection({
         ...bucket(true, false, "rolling"),
         ...bucket(true, true, "rolling"),
       ],
+      // Most recently released first.
+      completed: list
+        .filter(completed)
+        .sort((a, b) =>
+          String(b.release_date ?? b.created_at ?? "").localeCompare(
+            String(a.release_date ?? a.created_at ?? ""),
+          ),
+        ),
     };
   }, [accounts, accountMetricsById]);
   const [restoringIds, setRestoringIds] = useState<Set<string>>(new Set());
@@ -458,6 +487,45 @@ export default function BorrowerAccountsSection({
       setRestoringIds((prev) => {
         const next = new Set(prev);
         next.delete(accountId);
+        return next;
+      });
+    }
+  };
+
+  /** Deleted accounts picked in the "recently deleted" card. */
+  const [pickedDeleted, setPickedDeleted] = useState<Set<string>>(new Set());
+  const togglePickedDeleted = (id: string) =>
+    setPickedDeleted((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  /** Restores several deleted accounts at once (all of them, or the picked). */
+  const handleRestoreMany = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    setRestoringIds((prev) => new Set([...prev, ...ids]));
+    try {
+      const { error } = await supabase
+        .from("accounts")
+        .update({ deleted_at: null })
+        .in("id", ids);
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      toast.success(
+        `Restored ${ids.length} account${ids.length === 1 ? "" : "s"}`,
+      );
+      setPickedDeleted(new Set());
+      await revalidateBorrowerDetailPage(borrowerId);
+      await revalidateDeletedPage();
+      router.refresh();
+    } finally {
+      setRestoringIds((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
         return next;
       });
     }
@@ -722,18 +790,20 @@ export default function BorrowerAccountsSection({
       label: label as string,
       accounts: list as AccountRow[],
     }));
-  const renderGroup = (group: AccountRow[], label: string) =>
+  const renderGroup = (group: AccountRow[], label: string, heading = true) =>
     group.length === 0 ? null : (
       <div key={label}>
-        <div
-          className={cn(
-            "flex items-center gap-2 px-4 py-1.5 text-xs font-bold lowercase",
-            GROUP_STYLES[label]?.badge,
-          )}
-        >
-          {label}
-          <span className="opacity-70 tabular-nums">{group.length}</span>
-        </div>
+        {heading && (
+          <div
+            className={cn(
+              "flex items-center gap-2 px-4 py-1.5 text-xs font-bold lowercase",
+              GROUP_STYLES[label]?.badge,
+            )}
+          >
+            {label}
+            <span className="opacity-70 tabular-nums">{group.length}</span>
+          </div>
+        )}
         <SwipeableList
           items={group.map((account) => ({
             id: account.id,
@@ -914,7 +984,7 @@ export default function BorrowerAccountsSection({
                   className="rounded-full bg-muted px-2 py-0.5 text-[11px]
                     font-bold text-muted-foreground tabular-nums"
                 >
-                  {accounts?.length}
+                  {(accounts?.length ?? 0) - groupedAccounts.completed.length}
                 </span>
               )}
               {addLoanButton}
@@ -1067,6 +1137,53 @@ export default function BorrowerAccountsSection({
             />
           </div>
 
+          {/* Paid-off accounts, kept out of the way below the notes. */}
+          {groupedAccounts.completed.length > 0 && (
+            <div
+              className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1
+                ring-black/5 dark:ring-white/10"
+            >
+              <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+                <span
+                  className="flex size-8 shrink-0 items-center justify-center
+                    rounded-full bg-money-100 text-money-700
+                    dark:bg-money-500/20 dark:text-money-300"
+                >
+                  <CircleCheck className="size-4" aria-hidden="true" />
+                </span>
+                <h2
+                  className="text-sm font-black text-card-foreground/80
+                    lowercase"
+                >
+                  completed
+                </h2>
+                <span
+                  className="rounded-full bg-muted px-2 py-0.5 text-[11px]
+                    font-bold text-muted-foreground tabular-nums"
+                >
+                  {groupedAccounts.completed.length}
+                </span>
+              </div>
+              {roomy ? (
+                <AccountsTable
+                  groups={[
+                    { label: "completed", accounts: groupedAccounts.completed },
+                  ]}
+                  hideGroupLabels
+                  metrics={accountMetricsById}
+                  hide={hide}
+                  openingId={openingAccountId}
+                  onOpen={stableOpenAccount}
+                  onPrefetch={stablePrefetchAccount}
+                  onEdit={stableEditAccount}
+                  onActivate={setActivatingAccount}
+                />
+              ) : (
+                renderGroup(groupedAccounts.completed, "completed", false)
+              )}
+            </div>
+          )}
+
           {deletedAccounts.length > 0 && (
             <div
               className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1
@@ -1092,16 +1209,57 @@ export default function BorrowerAccountsSection({
                 >
                   {deletedAccounts.length}
                 </span>
-                <button
-                  type="button"
-                  disabled={isClearingDeleted}
-                  onClick={handleClearAllDeletedAccounts}
-                  className="ml-auto rounded-full bg-rose-100 px-3 py-1.5
-                    text-xs font-bold text-rose-700 active:bg-rose-200
-                    disabled:opacity-50 dark:bg-rose-500/20 dark:text-rose-300"
-                >
-                  {isClearingDeleted ? "clearing…" : "clear all"}
-                </button>
+                {pickedDeleted.size > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setPickedDeleted(new Set())}
+                      className="ml-auto rounded-full bg-muted px-3 py-1.5
+                        text-xs font-bold text-muted-foreground lowercase
+                        active:bg-muted/70"
+                    >
+                      cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={restoringIds.size > 0}
+                      onClick={() => handleRestoreMany([...pickedDeleted])}
+                      className="rounded-full bg-money-100 px-3 py-1.5 text-xs
+                        font-bold text-money-700 lowercase active:bg-money-200
+                        disabled:opacity-50 dark:bg-money-500/20
+                        dark:text-money-300"
+                    >
+                      restore {pickedDeleted.size}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={restoringIds.size > 0}
+                      onClick={() =>
+                        handleRestoreMany(deletedAccounts.map((a) => a.id))
+                      }
+                      className="ml-auto rounded-full bg-money-100 px-3 py-1.5
+                        text-xs font-bold text-money-700 lowercase
+                        active:bg-money-200 disabled:opacity-50
+                        dark:bg-money-500/20 dark:text-money-300"
+                    >
+                      {restoringIds.size > 0 ? "restoring…" : "restore all"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isClearingDeleted}
+                      onClick={handleClearAllDeletedAccounts}
+                      className="rounded-full bg-rose-100 px-3 py-1.5 text-xs
+                        font-bold text-rose-700 lowercase active:bg-rose-200
+                        disabled:opacity-50 dark:bg-rose-500/20
+                        dark:text-rose-300"
+                    >
+                      {isClearingDeleted ? "clearing…" : "clear all"}
+                    </button>
+                  </>
+                )}
               </div>
 
               <div className="divide-y divide-border">
@@ -1144,17 +1302,38 @@ export default function BorrowerAccountsSection({
                       // page is open comes in too.
                       initial="hidden"
                       animate="visible"
-                      className="flex items-center gap-3 px-4 py-3"
+                      className={cn(
+                        "flex items-center gap-3 px-4 py-3 transition-colors",
+                        pickedDeleted.has(account.id) && "bg-primary/10",
+                      )}
                     >
-                      <span
+                      {/* Tap the icon to pick it for "restore N". */}
+                      <button
+                        type="button"
+                        onClick={() => togglePickedDeleted(account.id)}
+                        aria-pressed={pickedDeleted.has(account.id)}
+                        aria-label={
+                          pickedDeleted.has(account.id)
+                            ? "Unpick account"
+                            : "Pick account to restore"
+                        }
                         className={cn(
                           `flex size-10 shrink-0 items-center justify-center
-                          rounded-full opacity-60`,
-                          style?.badge ?? "bg-slate-100 text-slate-600",
+                          rounded-full transition active:scale-90`,
+                          pickedDeleted.has(account.id)
+                            ? "bg-primary text-primary-foreground"
+                            : cn(
+                                "opacity-60",
+                                style?.badge ?? "bg-slate-100 text-slate-600",
+                              ),
                         )}
                       >
-                        {Icon && <Icon className="size-4" aria-hidden="true" />}
-                      </span>
+                        {pickedDeleted.has(account.id) ? (
+                          <Check className="size-4" strokeWidth={3} />
+                        ) : (
+                          Icon && <Icon className="size-4" aria-hidden="true" />
+                        )}
+                      </button>
                       <div className="min-w-0 flex-1">
                         <p
                           className="text-[22px] leading-tight font-black
@@ -1177,6 +1356,35 @@ export default function BorrowerAccountsSection({
                             deleted {deletedDate}
                           </p>
                         )}
+                        {(() => {
+                          // How far it had got before it was deleted.
+                          const progress = (
+                            account as AccountRow & {
+                              progress?: DeletedAccountProgress;
+                            }
+                          ).progress;
+                          if (!progress || progress.total === 0) return null;
+                          const pct =
+                            progress.due > 0
+                              ? Math.min(
+                                  100,
+                                  (progress.paid / progress.due) * 100,
+                                )
+                              : 0;
+                          return (
+                            <div className="mt-1.5 flex items-center gap-2">
+                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className="h-full rounded-full bg-money-400/70"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="shrink-0 text-[10px] font-bold text-muted-foreground tabular-nums">
+                                {progress.paidCount}/{progress.total} paid
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5">

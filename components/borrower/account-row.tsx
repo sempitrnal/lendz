@@ -99,6 +99,8 @@ export const AccountRow = memo(function AccountRow({
   const termMonths = Number(metrics?.term_months) || 1;
   const principal = Number(account.principal_amount ?? 0);
   const left = metrics?.amountLeftToPay ?? 0;
+  // What a paid-off account earned in all.
+  const profit = Math.max(0, Number(metrics?.profitToMake ?? 0));
   const nextDue = metrics?.nextCollectionAmount ?? 0;
   const paidPct = payoffPercent(
     metrics?.totalPaid ?? 0,
@@ -307,7 +309,7 @@ export const AccountRow = memo(function AccountRow({
             </span>
           </p>
         )}
-        {!isPending && !account.pendingSync && (
+        {!isPending && !account.pendingSync && group !== "completed" && (
           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-emerald-400 transition-[width]
@@ -317,15 +319,46 @@ export const AccountRow = memo(function AccountRow({
           </div>
         )}
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-1">
-        <span
-          className="text-[15px] font-extrabold text-card-foreground/70
-            tabular-nums [-webkit-text-stroke:0.3px_currentColor]"
-        >
-          {mask(`₱${formatAmount(shown)}`)}
-        </span>
-        {status}
-      </div>
+      {group === "completed" ? (
+        // Paid off: nothing left to show, so the type and that it's done.
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span
+            className={cn(
+              "rounded-full px-2 py-0.5 text-[11px] font-black",
+              account.type === "cash_advance"
+                ? `bg-amber-100 text-amber-800 dark:bg-amber-500/15
+                  dark:text-amber-300`
+                : `bg-violet-100 text-violet-800 dark:bg-violet-500/15
+                  dark:text-violet-300`,
+            )}
+          >
+            {account.type === "cash_advance" ? "cash advance" : "loan"}
+          </span>
+          <span
+            className="text-[11px] font-bold text-money-700 dark:text-money-300"
+          >
+            completed
+          </span>
+          {profit > 0 && (
+            <span
+              className="text-sm font-black text-money-700 tabular-nums
+                dark:text-money-300"
+            >
+              {mask(`+₱${formatAmount(profit)}`)}
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span
+            className="text-[15px] font-extrabold text-card-foreground/70
+              tabular-nums [-webkit-text-stroke:0.3px_currentColor]"
+          >
+            {mask(`₱${formatAmount(shown)}`)}
+          </span>
+          {status}
+        </div>
+      )}
       {selectionMode && (
         <button
           type="button"

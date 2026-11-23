@@ -29,7 +29,7 @@ import {
   ScheduleTimelineItem,
   type ScheduleState,
 } from "./schedule-timeline-item";
-import { ScheduleLedger } from "./schedule-ledger";
+import { ScheduleMonths } from "./schedule-months";
 import { TABLET_PX, useMinWidth } from "@/lib/hooks/use-min-width";
 
 function formatMoney(value: number) {
@@ -423,7 +423,7 @@ export function ScheduleTimeline({
   // rail: every installment in view, its actions opening under its own row.
   if (roomy) {
     return (
-      <ScheduleLedger
+      <ScheduleMonths
         rows={all.map((s, i) => {
           const d = describe(s, i);
           return {

@@ -38,6 +38,7 @@ export function usePageOwnsMobileHeader() {
     pathname === "/daily-payments" ||
     pathname === "/renewals" ||
     pathname === "/settings" ||
+    pathname === "/deleted" ||
     pathname === "/word-game" ||
     pathname === "/categories" ||
     pathname.startsWith("/categories/") ||
