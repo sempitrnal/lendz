@@ -1,5 +1,7 @@
 "use client";
 
+import { PrincipalAuditCard } from "@/components/components-2/dashboard/principal-audit-card";
+import type { AuditSummary } from "@/lib/principal-audit";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -107,6 +109,7 @@ export function WalletDesktop({
   topOverdue,
   payments,
   profitPerCategory,
+  principalAudit,
   hide,
   onToggleHide,
 }: {
@@ -118,6 +121,7 @@ export function WalletDesktop({
   topOverdue: OverdueBorrower[];
   payments: RecentPayment[];
   profitPerCategory: ProfitCategoryItem[];
+  principalAudit: AuditSummary | null;
   hide: boolean;
   onToggleHide(): void;
 }) {
@@ -593,6 +597,12 @@ export function WalletDesktop({
           className="grid gap-4 md:grid-cols-2 lg:sticky lg:top-22
             lg:grid-cols-1"
         >
+          {principalAudit && (
+            <div className="md:col-span-2 lg:col-span-1">
+              <PrincipalAuditCard audit={principalAudit} mask={mask} />
+            </div>
+          )}
+
           <section className={cn(card, "p-4 lowercase")}>
             <div className="flex items-center gap-2">
               <span

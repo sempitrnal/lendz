@@ -39,6 +39,8 @@ import {
   PaymentsCard,
 } from "@/components/components-2/dashboard/dashboard-cards";
 import { WalletDesktop } from "@/components/components-2/dashboard/wallet-desktop";
+import { PrincipalAuditCard } from "@/components/components-2/dashboard/principal-audit-card";
+import type { AuditSummary } from "@/lib/principal-audit";
 import { TABLET_PX, useMinWidth } from "@/lib/hooks/use-min-width";
 
 /**
@@ -234,6 +236,7 @@ export function WalletHome({
   topOverdue,
   payments,
   profitPerCategory,
+  principalAudit,
 }: {
   summary: DashboardSummary;
   currentMonth: CurrentMonthData;
@@ -244,6 +247,8 @@ export function WalletHome({
   payments: RecentPayment[];
   /** The month's profit per category: the tablet and laptop view lists it. */
   profitPerCategory: ProfitCategoryItem[];
+  /** The principal audit in short; null when it couldn't be loaded. */
+  principalAudit: AuditSummary | null;
 }) {
   const [hide, toggleHide] = useHideAmounts();
   const roomy = useMinWidth(TABLET_PX);
@@ -321,6 +326,7 @@ export function WalletHome({
         topOverdue={topOverdue}
         payments={payments}
         profitPerCategory={profitPerCategory}
+        principalAudit={principalAudit}
         hide={hide}
         onToggleHide={toggleHide}
       />
@@ -386,6 +392,12 @@ export function WalletHome({
       </div>
 
       <div className="relative z-10 mx-auto -mt-14 max-w-2xl space-y-4 px-1">
+        {principalAudit && (
+          <div data-settle-group>
+            <PrincipalAuditCard audit={principalAudit} mask={mask} />
+          </div>
+        )}
+
         {/* Wide screens: charts and calendars on the left, two across when
             there is room; actions and lists in a column on the right. */}
         <div className="@container lg:min-w-0 lg:flex-1">

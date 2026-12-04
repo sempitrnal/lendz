@@ -11,6 +11,7 @@ import {
   HandCoins,
   Puzzle,
   RefreshCw,
+  Scale,
   CalendarDays,
   Tag,
   ClipboardCheck,
@@ -56,6 +57,11 @@ const NAV_GROUPS: NavGroup[] = [
       },
       { href: "/daily-payments", label: "Daily payments", Icon: HandCoins },
       { href: "/renewals", label: "Renewals", Icon: RefreshCw },
+      {
+        href: "/principal-audit",
+        label: "Principal audit",
+        Icon: Scale,
+      },
     ],
   },
   {

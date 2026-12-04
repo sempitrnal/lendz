@@ -365,12 +365,26 @@ export function TabsList({
         icon.style.width = open ? "auto" : "0px";
         icon.style.marginRight = open ? `${ICON_GAP}px` : "0px";
       }
+      // Measure on screen, then turn that into the pill's own pixels with a
+      // probe drawn exactly like the pill (absolute in the list). Browsers
+      // disagree on how CSS `zoom` (the app's text size) shows up in
+      // getBoundingClientRect and offsetWidth: Android ones such as Samsung
+      // Internet stretched the pill across the bar. The probe sidesteps it.
+      const probe = document.createElement("span");
+      probe.style.cssText =
+        "position:absolute;left:0;top:0;width:100px;height:100px;visibility:hidden;pointer-events:none";
+      list.appendChild(probe);
+      const origin = probe.getBoundingClientRect();
+      list.removeChild(probe);
+      const kx = origin.width > 0 ? origin.width / 100 : 1;
+      const ky = origin.height > 0 ? origin.height / 100 : 1;
+      const rect = target.getBoundingClientRect();
       const box = {
-        x: target.offsetLeft,
-        y: target.offsetTop,
+        x: (rect.left - origin.left) / kx,
+        y: (rect.top - origin.top) / ky,
         // Fractional: a rounded width leaves the pill a hair off its tab.
-        width: target.getBoundingClientRect().width,
-        height: target.offsetHeight,
+        width: rect.width / kx,
+        height: rect.height / ky,
       };
       icons.forEach((icon, index) => {
         [icon.style.width, icon.style.marginRight] = saved[index];

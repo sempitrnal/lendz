@@ -17,6 +17,7 @@ import {
   remainingOnInstallment,
 } from "@/lib/payment-schedule/schedule-balances";
 import { countSkippedSchedules } from "@/lib/payment-schedule/build-payload";
+import { principalShare } from "@/lib/checklist/profit";
 import { Info } from "lucide-react";
 import {
   updateScheduleStatusAction,
@@ -176,6 +177,25 @@ export default async function AccountDetailPage({
         .filter(Boolean)
         .join(" · ");
 
+  // One payment split into its interest and its principal (the principal
+  // spread evenly over the payments), for a schedule made the usual way.
+  const perPayment = (() => {
+    if (isPending || isManual || schedules.length === 0) return null;
+    const counts = new Map<number, number>();
+    for (const s of schedules) {
+      const due = Math.round(Number(s.amount_due ?? 0) * 100) / 100;
+      counts.set(due, (counts.get(due) ?? 0) + 1);
+    }
+    const payment = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const share = Math.round(principalShare(accountRow) * 100) / 100;
+    if (payment <= 0 || share <= 0) return null;
+    return {
+      payment,
+      principal: share,
+      interest: Math.max(0, Math.round((payment - share) * 100) / 100),
+    };
+  })();
+
   const totalRemaining = schedules.reduce(
     (sum, s) => sum + remainingOnInstallment(s),
     0,
@@ -215,6 +235,7 @@ export default async function AccountDetailPage({
             kind={accountRow.type === "cash_advance" ? "cash advance" : "loan"}
             principal={principal}
             terms={terms}
+            perPayment={perPayment}
             releaseDate={accountRow.release_date ?? null}
             left={amountLeft}
             collected={amountPaid}

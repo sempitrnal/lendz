@@ -42,6 +42,8 @@ export type AccountBandProps = {
   principal: number;
   /** "10% · bimonthly · 4mo" */
   terms: string;
+  /** One payment split into interest and principal; null when it varies. */
+  perPayment?: { payment: number; interest: number; principal: number } | null;
   /** `YYYY-MM-DD`, or null when it has none. */
   releaseDate: string | null;
   left: number;
@@ -122,6 +124,7 @@ export function AccountBand({
   kind,
   principal,
   terms,
+  perPayment,
   releaseDate,
   left,
   collected,
@@ -141,6 +144,8 @@ export function AccountBand({
 
   const mask = (text: string) => (hide ? HIDDEN_AMOUNT : text);
   const peso = (n: number) => `₱${formatAmount(Math.round(n))}`;
+  // To the centavo, for the per-payment split.
+  const exact = (n: number) => `₱${formatAmount(Math.round(n * 100) / 100)}`;
   const name = borrowerName.trim();
 
   const menu = (
@@ -294,14 +299,21 @@ export function AccountBand({
           />
           <div
             ref={headStats}
-            className="pointer-events-none absolute inset-x-4 top-full grid
-              grid-cols-4 gap-2 opacity-0"
+            className={cn(
+              `pointer-events-none absolute inset-x-4 top-full grid gap-2
+              opacity-0`,
+              perPayment ? "grid-cols-5" : "grid-cols-4",
+            )}
             style={{ height: STATS_PX }}
           >
             {[
               ["left", mask(peso(left))],
               ["collected", mask(peso(collected))],
               ["profit", mask(peso(Math.max(0, profit)))],
+              // The interest in each payment, while the band is folded away.
+              ...(perPayment
+                ? [["interest", mask(exact(perPayment.interest))]]
+                : []),
               ["done", `${pct}%`],
             ].map(([label, value]) => (
               <div key={label} className="min-w-0">
@@ -421,6 +433,21 @@ export function AccountBand({
               <p className="truncate text-xs font-semibold opacity-80">
                 {terms}
               </p>
+              {perPayment && (
+                <p
+                  className="mt-0.5 text-xs leading-snug font-semibold
+                    opacity-90"
+                >
+                  <span className="font-black">
+                    {mask(exact(perPayment.payment))}
+                  </span>{" "}
+                  each ={" "}
+                  <span className="font-black">
+                    {mask(exact(perPayment.interest))}
+                  </span>{" "}
+                  interest + {mask(exact(perPayment.principal))} principal
+                </p>
+              )}
               {releaseDate && (
                 <p className="mt-0.5 truncate text-xs font-bold">
                   {releasedLabel(

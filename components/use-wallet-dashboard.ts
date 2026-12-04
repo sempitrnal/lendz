@@ -37,6 +37,7 @@ export function usePageOwnsMobileHeader() {
     pathname === "/borrowers" ||
     pathname === "/daily-payments" ||
     pathname === "/renewals" ||
+    pathname === "/principal-audit" ||
     pathname === "/settings" ||
     pathname === "/deleted" ||
     pathname === "/word-game" ||

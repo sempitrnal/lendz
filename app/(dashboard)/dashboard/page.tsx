@@ -1,6 +1,8 @@
 import type { CSSProperties } from "react";
 import { createSupabaseServer } from "@/lib/supabase/server";
 import { logPageView } from "@/lib/audit";
+import { loadPrincipalAudit } from "@/lib/principal-audit-data";
+import { auditSummary } from "@/lib/principal-audit";
 import {
   principalShare,
   profitOnInstallment,
@@ -580,6 +582,10 @@ export default async function Dashboard({
         profit,
       };
     });
+    // The principal audit in short; the dashboard still shows without it.
+    const principalAudit = await loadPrincipalAudit(supabase)
+      .then((a) => auditSummary(a.groups, a.totals))
+      .catch(() => null);
     // The global top bar steps aside here, so pull up over its offset.
     return (
       <main className="relative mx-auto -mt-16 px-4 pb-20 sm:mt-0 sm:py-6">
@@ -595,6 +601,7 @@ export default async function Dashboard({
           topOverdue={topOverdueBorrowers}
           payments={payments}
           profitPerCategory={profitPerCategory}
+          principalAudit={principalAudit}
         />
       </main>
     );
