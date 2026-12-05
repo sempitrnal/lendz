@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
-import { ChevronDown, Eye, EyeOff, Scale } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Info, Scale } from "lucide-react";
 
 import { NameChip } from "@/components/name-chip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -14,7 +14,7 @@ import type {
   AuditAccount,
   AuditBorrower,
   AuditGroup,
-  AuditTotals,
+  AuditHidden,
 } from "@/lib/principal-audit";
 
 /**
@@ -210,12 +210,89 @@ function Working({
   );
 }
 
+/** A line in the "what's counted" box, with an optional list to open. */
+function InfoLine({
+  children,
+  items,
+  defaultOpen = false,
+}: {
+  children: React.ReactNode;
+  items?: { key: string; name: string; detail: string; amount?: string }[];
+  /** Whether the "see who" list starts open. */
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const more = items && items.length > 0;
+  return (
+    <li>
+      <div className="flex items-start gap-2">
+        <span
+          aria-hidden="true"
+          className="mt-1.5 size-1 shrink-0 rounded-full bg-muted-foreground/60"
+        />
+        <span className="min-w-0 flex-1">{children}</span>
+        {more && (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="flex shrink-0 items-center gap-0.5 font-bold
+              text-primary"
+          >
+            {open ? "hide" : "see who"}
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                "size-3 transition-transform",
+                open && "rotate-180",
+              )}
+            />
+          </button>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {more && open && (
+          <m.ul
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="ml-3 overflow-hidden"
+          >
+            {items.map((item) => (
+              <li
+                key={item.key}
+                className="mt-1 flex items-baseline justify-between gap-2
+                  rounded-lg bg-card/80 px-2 py-1"
+              >
+                <span className="min-w-0">
+                  <span className="font-bold text-card-foreground/85">
+                    {item.name}
+                  </span>
+                  {item.detail && (
+                    <span className="block text-[10px]">{item.detail}</span>
+                  )}
+                </span>
+                {item.amount && (
+                  <span className="shrink-0 font-bold tabular-nums">
+                    {item.amount}
+                  </span>
+                )}
+              </li>
+            ))}
+          </m.ul>
+        )}
+      </AnimatePresence>
+    </li>
+  );
+}
+
 export function PrincipalAuditView({
   groups,
-  totals,
+  hidden,
 }: {
   groups: AuditGroup[];
-  totals: AuditTotals;
+  hidden: AuditHidden[];
 }) {
   const [hide, toggleHide] = useHideAmounts();
   const mask = (text: string) => (hide ? HIDDEN_AMOUNT : text);
@@ -260,6 +337,36 @@ export function PrincipalAuditView({
     borrowers: visible.reduce((s, g) => s + g.borrowers.length, 0),
     accounts: visible.reduce((s, g) => s + g.accounts, 0),
   };
+  // What the totals leave out, for the "what's counted" box. With a category
+  // picked, only what touches that category.
+  const hiddenHere = category
+    ? hidden.filter((h) => h.categories.includes(category))
+    : hidden;
+  const hiddenLeft = hiddenHere.reduce((s, h) => s + h.left, 0);
+  const elsewhere = groups.flatMap((g) =>
+    g.borrowers
+      .filter((b) =>
+        category
+          ? g.name !== category && b.alsoIn.includes(category)
+          : b.alsoIn.length > 0,
+      )
+      .map((b) => ({ borrower: b, group: g.name })),
+  );
+  const finishedHidden =
+    filter === "out"
+      ? groups
+          .filter((g) => !category || g.name === category)
+          .reduce(
+            (n, g) =>
+              n +
+              g.borrowers.reduce(
+                (m, b) => m + b.accounts.filter((a) => a.left <= 0).length,
+                0,
+              ),
+            0,
+          )
+      : 0;
+
   const allIds = visible.flatMap((g) => g.borrowers.map((b) => b.id));
   const allOpen = allIds.length > 0 && allIds.every((id) => open.has(id));
 
@@ -323,12 +430,12 @@ export function PrincipalAuditView({
             >
               {sum.borrowers} borrowers · {sum.accounts} accounts
             </span>
-            {totals.hiddenBorrowers > 0 && (
+            {hiddenHere.length > 0 && (
               <span
                 className="rounded-full bg-white/15 px-2.5 py-1 text-xs
                   font-bold tabular-nums"
               >
-                {totals.hiddenBorrowers} inactive palautang hidden
+                {hiddenHere.length} inactive palautang hidden
               </span>
             )}
           </div>
@@ -416,6 +523,72 @@ export function PrincipalAuditView({
             ))}
           </div>
         )}
+
+        <div
+          className="rounded-2xl bg-muted/60 p-3 text-[11px] font-semibold
+            text-muted-foreground"
+        >
+          <p
+            className="mb-1.5 flex items-center gap-1.5 text-xs font-black
+              text-card-foreground/80"
+          >
+            <Info className="size-3.5" aria-hidden="true" />
+            what&apos;s counted{category ? ` in ${category}` : ""}
+          </p>
+          <ul className="space-y-1.5">
+            <InfoLine>
+              principal only, no interest: each payment less its interest, times
+              the payments not made yet
+            </InfoLine>
+            {hiddenHere.length > 0 && (
+              <InfoLine
+                // Lists start open for one category, closed for all.
+                key={category ?? ""}
+                defaultOpen={category !== null}
+                items={hiddenHere.map((h) => ({
+                  key: h.id,
+                  name: h.name,
+                  detail: (() => {
+                    const others = h.categories.filter((c) => c !== category);
+                    return others.length ? `also in ${others.join(", ")}` : "";
+                  })(),
+                  amount: mask(peso(h.left)),
+                }))}
+              >
+                {hiddenHere.length} inactive palautang borrower
+                {hiddenHere.length === 1 ? "" : "s"} left out ·{" "}
+                {mask(peso(hiddenLeft))} principal left not counted
+              </InfoLine>
+            )}
+            {elsewhere.length > 0 && (
+              <InfoLine
+                // Lists start open for one category, closed for all.
+                key={category ?? ""}
+                defaultOpen={category !== null}
+                items={elsewhere.map(({ borrower: b, group }) => ({
+                  key: b.id,
+                  name: b.name,
+                  detail: `counted in ${group}${
+                    category ? "" : ` · also in ${b.alsoIn.join(", ")}`
+                  }`,
+                  amount: mask(peso(b.left)),
+                }))}
+              >
+                {category
+                  ? `${elsewhere.length} borrower${elsewhere.length === 1 ? " is" : "s are"} also in ${category} but counted in another category`
+                  : `${elsewhere.length} borrower${elsewhere.length === 1 ? " is" : "s are"} in more than one category: each is counted once, in their first`}
+              </InfoLine>
+            )}
+            {finishedHidden > 0 && (
+              <InfoLine>
+                {`${finishedHidden} finished account${finishedHidden === 1 ? "" : "s"} hidden while "still unpaid" is on`}
+              </InfoLine>
+            )}
+            <InfoLine>
+              deleted borrowers and accounts aren&apos;t counted
+            </InfoLine>
+          </ul>
+        </div>
 
         {visible.length === 0 ? (
           <EmptyState

@@ -11,5 +11,10 @@ export default async function PrincipalAuditPage() {
     loadPrincipalAudit(supabase),
     logPageView("/principal-audit"),
   ]);
-  return <PrincipalAuditView groups={audit.groups} totals={audit.totals} />;
+  return (
+    <PrincipalAuditView
+      groups={audit.groups}
+      hidden={audit.hidden}
+    />
+  );
 }

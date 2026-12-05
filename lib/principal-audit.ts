@@ -87,6 +87,8 @@ export type AuditCalc = {
 export type AuditBorrower = {
   id: string;
   name: string;
+  /** Their other categories: they're counted once, under the first. */
+  alsoIn: string[];
   accounts: AuditAccount[];
   principal: number;
   left: number;
@@ -107,6 +109,16 @@ export type AuditTotals = {
   borrowers: number;
   accounts: number;
   hiddenBorrowers: number;
+};
+
+/** A borrower left out (inactive palautang), with what they'd add. */
+export type AuditHidden = {
+  id: string;
+  name: string;
+  /** Their other categories, besides inactive palautang. */
+  categories: string[];
+  principal: number;
+  left: number;
 };
 
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -184,7 +196,11 @@ export function buildAudit({
   borrowers: AuditBorrowerInput[];
   accounts: AuditAccountInput[];
   schedules: AuditSchedule[];
-}): { groups: AuditGroup[]; totals: AuditTotals } {
+}): {
+  groups: AuditGroup[];
+  totals: AuditTotals;
+  hidden: AuditHidden[];
+} {
   const schedulesByAccount = new Map<string, AuditSchedule[]>();
   for (const s of schedules) {
     const list = schedulesByAccount.get(s.account_id) ?? [];
@@ -199,29 +215,42 @@ export function buildAudit({
   }
 
   let hiddenBorrowers = 0;
+  const hidden: AuditHidden[] = [];
   const groups = new Map<string, AuditGroup & { order: number }>();
   for (const borrower of borrowers) {
     const own = accountsByBorrower.get(borrower.id);
     if (!own || own.length === 0) continue;
-    if (borrower.categories.some((c) => isHiddenCategory(c.name))) {
-      hiddenBorrowers += 1;
-      continue;
-    }
     const list = own
       .map((a) => auditAccount(a, schedulesByAccount.get(a.id) ?? []))
       .sort((a, b) =>
         String(a.releaseDate ?? "").localeCompare(String(b.releaseDate ?? "")),
       );
+    const hiddenCat = borrower.categories.find((c) => isHiddenCategory(c.name));
+    if (hiddenCat) {
+      hiddenBorrowers += 1;
+      hidden.push({
+        id: borrower.id,
+        name: borrower.name,
+        categories: borrower.categories
+          .filter((c) => !isHiddenCategory(c.name))
+          .map((c) => c.name),
+        principal: cents(list.reduce((s, a) => s + a.principal, 0)),
+        left: cents(list.reduce((s, a) => s + a.left, 0)),
+      });
+      continue;
+    }
+    const sortedCats = [...borrower.categories].sort(
+      (a, b) => a.order - b.order || a.name.localeCompare(b.name),
+    );
     const entry: AuditBorrower = {
       id: borrower.id,
       name: borrower.name,
+      alsoIn: sortedCats.slice(1).map((c) => c.name),
       accounts: list,
       principal: cents(list.reduce((s, a) => s + a.principal, 0)),
       left: cents(list.reduce((s, a) => s + a.left, 0)),
     };
-    const category = [...borrower.categories].sort(
-      (a, b) => a.order - b.order || a.name.localeCompare(b.name),
-    )[0];
+    const category = sortedCats[0];
     const key = category?.name ?? "uncategorized";
     const group = groups.get(key) ?? {
       name: key,
@@ -255,6 +284,9 @@ export function buildAudit({
     }));
 
   return {
+    hidden: hidden.sort(
+      (a, b) => b.left - a.left || a.name.localeCompare(b.name),
+    ),
     groups: sorted,
     totals: {
       principal: cents(sorted.reduce((s, g) => s + g.principal, 0)),

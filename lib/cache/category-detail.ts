@@ -4,6 +4,11 @@ import {
   remainingOnInstallment,
 } from "@/lib/payment-schedule/schedule-balances";
 import { computeBorrowerNextCollectionById } from "@/lib/compute-borrower-next-collection";
+import {
+  auditAccount,
+  isHiddenCategory,
+  type AuditAccountInput,
+} from "@/lib/principal-audit";
 
 function createSupabaseAdmin() {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -70,7 +75,8 @@ export async function getCategoryDetailPageData(
         first_name,
         last_name,
         contact,
-        created_at
+        created_at,
+        deleted_at
       )
     `,
     )
@@ -95,6 +101,17 @@ export async function getCategoryDetailPageData(
     borrower_categories: any[];
   }>;
   const borrowerIds = borrowers.map((b) => b.id);
+  // Left out of "left to collect", as on the principal audit: deleted
+  // borrowers, and those in inactive palautang (unless that's this category).
+  const skipped = new Set<string>(
+    (
+      (assigned ?? []) as unknown as Array<{
+        borrower: { id: string; deleted_at: string | null } | null;
+      }>
+    )
+      .filter((row) => row.borrower?.deleted_at)
+      .map((row) => String(row.borrower!.id)),
+  );
 
   let accountRows: Array<{
     id: string;
@@ -114,7 +131,9 @@ export async function getCategoryDetailPageData(
   if (borrowerIds.length > 0) {
     const { data: accountsData } = await supabase
       .from("accounts")
-      .select("id, borrower_id, principal_amount, schedule_mode")
+      .select(
+        "id, borrower_id, principal_amount, schedule_mode, type, status, payment_frequency, term_months, term_installments, release_date",
+      )
       .in("borrower_id", borrowerIds)
       .is("deleted_at", null);
     accountRows = (accountsData ?? []) as Array<{
@@ -123,6 +142,25 @@ export async function getCategoryDetailPageData(
       principal_amount: number | null;
       schedule_mode?: string | null;
     }>;
+
+    if (!category || !isHiddenCategory(category.name)) {
+      const { data: hiddenRows } = await supabase
+        .from("borrower_categories")
+        .select("borrower_id, category:categories!inner(name)")
+        .in("borrower_id", borrowerIds);
+      type Named = { name: string } | null;
+      const rows = (hiddenRows ?? []) as unknown as Array<{
+        borrower_id: string;
+        category: Named | Named[];
+      }>;
+      for (const row of rows) {
+        const cat = Array.isArray(row.category)
+          ? row.category[0]
+          : row.category;
+        if (cat?.name && isHiddenCategory(cat.name))
+          skipped.add(String(row.borrower_id));
+      }
+    }
 
     const accountIds = accountRows.map((account) => account.id);
     if (accountIds.length > 0) {
@@ -159,51 +197,29 @@ export async function getCategoryDetailPageData(
     .filter((schedule) => !isInstallmentFullyPaid(schedule))
     .sort((a, b) => a.due_date.localeCompare(b.due_date));
 
-  const principalByAccountId = new Map(
-    accountRows.map((a) => [a.id, Number(a.principal_amount ?? 0)]),
-  );
-  const scheduleModeByAccountId = new Map(
-    accountRows.map((a) => [a.id, (a as any).schedule_mode as string | null]),
-  );
-  const totalScheduleCountByAccount = new Map<string, number>();
-  const unpaidScheduleCountByAccount = new Map<string, number>();
-  const paidByAccount = new Map<string, number>();
-  for (const s of scheduleRows) {
-    totalScheduleCountByAccount.set(
-      s.account_id,
-      (totalScheduleCountByAccount.get(s.account_id) ?? 0) + 1,
-    );
-    paidByAccount.set(
-      s.account_id,
-      (paidByAccount.get(s.account_id) ?? 0) + Number(s.amount_paid ?? 0),
-    );
+  // Principal left, worked out the same way as the principal audit: the
+  // principal in each payment times those still open, less what's already
+  // been paid on part-paid ones.
+  const schedulesByAccount = new Map<string, typeof scheduleRows>();
+  for (const row of scheduleRows) {
+    const list = schedulesByAccount.get(row.account_id) ?? [];
+    list.push(row);
+    schedulesByAccount.set(row.account_id, list);
   }
-  for (const s of unpaidSchedules) {
-    unpaidScheduleCountByAccount.set(
-      s.account_id,
-      (unpaidScheduleCountByAccount.get(s.account_id) ?? 0) + 1,
-    );
-  }
-
-  const manualMoneyToCollect = accountRows.reduce((sum, a) => {
-    if ((a as any).schedule_mode !== "manual") return sum;
-    const principal = Number(a.principal_amount ?? 0);
-    const paid = paidByAccount.get(a.id) ?? 0;
-    return sum + Math.max(0, principal - paid);
-  }, 0);
-
-  const autoUnpaidAccountIds = [
-    ...new Set(unpaidSchedules.map((s) => s.account_id)),
-  ].filter((id) => scheduleModeByAccountId.get(id) !== "manual");
-
-  const autoMoneyToCollect = autoUnpaidAccountIds.reduce((sum, accountId) => {
-    const principal = principalByAccountId.get(accountId) ?? 0;
-    const total = totalScheduleCountByAccount.get(accountId) ?? 1;
-    const unpaid = unpaidScheduleCountByAccount.get(accountId) ?? 0;
-    return sum + principal * (unpaid / total);
-  }, 0);
-
-  const moneyToCollect = manualMoneyToCollect + autoMoneyToCollect;
+  const moneyToCollect =
+    Math.round(
+      accountRows.reduce(
+        (sum, a) =>
+          skipped.has(a.borrower_id)
+            ? sum
+            : sum +
+              auditAccount(
+                a as AuditAccountInput,
+                schedulesByAccount.get(a.id) ?? [],
+              ).left,
+        0,
+      ) * 100,
+    ) / 100;
 
   const nextCollectionCandidates = unpaidSchedules.sort((a, b) =>
     a.due_date.localeCompare(b.due_date),
