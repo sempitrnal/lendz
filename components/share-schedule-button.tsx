@@ -149,8 +149,6 @@ export default function ShareScheduleButton({
   borrowerName,
   accountType,
   releaseDate,
-  collected,
-  remaining,
   progressPct,
   schedules,
   noDetails,
@@ -342,20 +340,10 @@ export default function ShareScheduleButton({
                   <div
                     style={{
                       display: "flex",
-                      justifyContent: "space-between",
+                      justifyContent: "flex-end",
                       alignItems: "center",
                     }}
                   >
-                    <span
-                      style={{
-                        fontSize: 15,
-                        fontWeight: 900,
-                        letterSpacing: "-0.02em",
-                        opacity: 0.9,
-                      }}
-                    >
-                      utangz
-                    </span>
                     <span
                       style={{
                         fontSize: 11,
@@ -396,27 +384,6 @@ export default function ShareScheduleButton({
                   <div
                     style={{
                       marginTop: 18,
-                      fontSize: 13,
-                      fontWeight: 600,
-                      opacity: 0.85,
-                    }}
-                  >
-                    {remaining > 0 ? "Remaining balance" : "Balance"}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 46,
-                      fontWeight: 900,
-                      letterSpacing: "-0.03em",
-                      lineHeight: 1.1,
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    {remaining > 0 ? formatMoney(remaining) : "Fully paid"}
-                  </div>
-                  <div
-                    style={{
-                      marginTop: 16,
                       height: 10,
                       borderRadius: 999,
                       backgroundColor: "rgba(255,255,255,0.25)",
@@ -436,14 +403,13 @@ export default function ShareScheduleButton({
                     style={{
                       marginTop: 8,
                       display: "flex",
-                      justifyContent: "space-between",
+                      justifyContent: "flex-end",
                       fontSize: 13,
                       fontWeight: 700,
                       fontVariantNumeric: "tabular-nums",
                       opacity: 0.9,
                     }}
                   >
-                    <span>{formatMoney(collected)} collected</span>
                     <span>
                       {isManual
                         ? `${schedules.length} payment${schedules.length === 1 ? "" : "s"}`
@@ -466,11 +432,6 @@ export default function ShareScheduleButton({
                   }}
                 >
                   <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{ fontSize: 13, fontWeight: 700, opacity: 0.85 }}
-                    >
-                      utangz
-                    </div>
                     <div
                       style={{
                         fontSize: 24,
@@ -818,8 +779,7 @@ export default function ShareScheduleButton({
               {pages.length > 1 ? `${page + 1} of ${pages.length} · ` : ""}
               {isManual
                 ? `${schedules.length} payment${schedules.length === 1 ? "" : "s"} received`
-                : `${paidCount} of ${schedules.length} paid`}{" "}
-              · made with utangz
+                : `${paidCount} of ${schedules.length} paid`}
             </div>
           </div>
         </div>
